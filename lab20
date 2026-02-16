@@ -1,0 +1,74 @@
+import pandas as pd
+import numpy as np
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
+from sklearn.compose import ColumnTransformer
+from sklearn.pipeline import Pipeline
+from sklearn.linear_model import LinearRegression
+from google.colab import files
+
+print("ارفع ملف day20_integration-1.csv من جهازك (أو أي اسم لديك)...")
+uploaded = files.upload()  
+filename = list(uploaded.keys())[0]
+print("تم الرفع، اسم الملف:", filename)
+
+df = pd.read_csv(filename)
+
+print("\nRaw data:")
+display(df.head())
+
+num_cols = ['pages_viewed', 'session_minutes', 'basket_value']
+cat_cols = ['city', 'device_type']
+
+X_base = df.drop(columns=['basket_value'])
+y = df['basket_value']
+
+prep_base = ColumnTransformer(
+    transformers=[
+        ('num', StandardScaler(), ['pages_viewed', 'session_minutes']),
+        ('cat', OneHotEncoder(sparse_output=False, handle_unknown='ignore'), cat_cols),
+    ]
+)
+
+baseline_model = Pipeline(steps=[
+    ('preprocess', prep_base),
+    ('model', LinearRegression())
+])
+
+df_eng = df.copy()
+df_eng['views_x_minutes'] = df_eng['pages_viewed'] * df_eng['session_minutes']
+df_eng['log_basket_value'] = np.log1p(df_eng['basket_value'])
+
+print("\nEngineered features (head):")
+display(df_eng[['views_x_minutes', 'log_basket_value']].head())
+
+X_eng = df_eng.drop(columns=['basket_value'])
+
+prep_eng = ColumnTransformer(
+    transformers=[
+        ('num', StandardScaler(), ['pages_viewed', 'session_minutes',
+                                   'views_x_minutes', 'log_basket_value']),
+        ('cat', OneHotEncoder(sparse_output=False, handle_unknown='ignore'), cat_cols),
+    ]
+)
+
+engineered_model = Pipeline(steps=[
+    ('preprocess', prep_eng),
+    ('model', LinearRegression())
+])
+
+baseline_model.fit(X_base, y)
+engineered_model.fit(X_eng, y)
+
+baseline_r2 = baseline_model.score(X_base, y)
+engineered_r2 = engineered_model.score(X_eng, y)
+
+print("\n=== Baseline vs Engineered (R^2 on training data) ===")
+print(f"Baseline R^2:   {baseline_r2:.4f}")
+print(f"Engineered R^2: {engineered_r2:.4f}")
+
+print("\n=== Summary stats: baseline numeric features ===")
+print(df[num_cols].describe())
+
+print("\n=== Summary stats: engineered numeric features ===")
+print(df_eng[['pages_viewed','session_minutes','basket_value',
+             'views_x_minutes','log_basket_value']].describe())
